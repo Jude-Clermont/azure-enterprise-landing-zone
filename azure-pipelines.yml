@@ -1,0 +1,56 @@
+trigger: none
+pr: none
+parameters:
+  - name: target
+    type: string
+    default: dev
+    values: [dev, test, prod]
+  - name: region
+    type: string
+    default: uksouth
+    values: [uksouth, ukwest]
+  - name: profile
+    type: string
+    default: lab
+    values: [lab, standard, enterprise]
+  - name: component
+    type: string
+    default: network
+    values: [network, governance, firewall, hybrid, edge, workloads]
+  - name: operation
+    type: string
+    default: plan
+    values: [plan, apply, drift, destroy]
+pool:
+  name: landing-zone
+jobs:
+  - deployment: Terraform
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    environment: ${{ parameters.target }}-${{ parameters.operation }}
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - checkout: self
+              persistCredentials: false
+            - task: AzureCLI@2
+              inputs:
+                azureSubscription: sc-lz-${{ parameters.target }}-${{ parameters.operation }}
+                addSpnToEnvironment: true
+                scriptType: bash
+                scriptLocation: inlineScript
+                inlineScript: |
+                  set -euo pipefail
+                  export ARM_CLIENT_ID="$servicePrincipalId" ARM_TENANT_ID="$tenantId" ARM_USE_OIDC=true ARM_OIDC_TOKEN="$idToken"
+                  export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+                  export APPROVED_KEY=$(bash lz.sh "$TARGET" "$PROFILE" "$COMPONENT" key)
+                  bash lz.sh "$TARGET" "$PROFILE" "$COMPONENT" "$ACTION"
+              env:
+                STATE_ACCOUNT: $(STATE_ACCOUNT)
+                STATE_CONTAINER: $(STATE_CONTAINER)
+                TF_VAR_options: $(LZ_OPTIONS)
+                REGION: ${{ parameters.region }}
+                TARGET: ${{ parameters.target }}
+                PROFILE: ${{ parameters.profile }}
+                COMPONENT: ${{ parameters.component }}
+                ACTION: ${{ parameters.operation }}

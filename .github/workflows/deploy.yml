@@ -1,0 +1,58 @@
+name: Landing zone
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [dev, test, prod]
+        required: true
+      region:
+        type: choice
+        options: [uksouth, ukwest]
+        required: true
+      profile:
+        type: choice
+        options: [lab, standard, enterprise]
+        required: true
+      component:
+        type: choice
+        options: [network, governance, firewall, hybrid, edge, workloads]
+        required: true
+      action:
+        type: choice
+        options: [plan, apply, drift, destroy]
+        required: true
+permissions:
+  id-token: write
+  contents: read
+concurrency: landing-zone-${{ inputs.environment }}
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    environment: ${{ inputs.environment }}-${{ inputs.action }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+      - name: Run selected component
+        env:
+          ARM_USE_OIDC: 'true'
+          ARM_CLIENT_ID: ${{ vars.ARM_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.ARM_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.ARM_SUBSCRIPTION_ID }}
+          STATE_ACCOUNT: ${{ vars.STATE_ACCOUNT }}
+          STATE_CONTAINER: ${{ vars.STATE_CONTAINER }}
+          TF_VAR_options: ${{ secrets.LZ_OPTIONS || '{}' }}
+          REGION: ${{ inputs.region }}
+          TARGET: ${{ inputs.environment }}
+          PROFILE: ${{ inputs.profile }}
+          COMPONENT: ${{ inputs.component }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          export APPROVED_KEY=$(bash lz.sh "$TARGET" "$PROFILE" "$COMPONENT" key)
+          bash lz.sh "$TARGET" "$PROFILE" "$COMPONENT" "$ACTION" >/dev/null 2>&1
